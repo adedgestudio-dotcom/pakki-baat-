@@ -71,6 +71,7 @@ import {
   type Job,
   type Reminder,
   type Payment,
+  type Expense,
   type CustomerNote,
   type Snapshot,
 } from "@/lib/data";
@@ -87,6 +88,7 @@ const SUPPORT_EMAIL = "zorivoworks@gmail.com";
 type Tab =
   | "Today"
   | "Reminders"
+  | "Expenses"
   | "My assistant"
   | "Hisaab"
   | "Reports"
@@ -158,6 +160,13 @@ const blank = (): Job => ({
   createdAt: new Date().toISOString(),
 });
 const money = formatMoneyRupees;
+const expenseCategories: { value: Expense["category"]; label: string }[] = [
+  { value: "materials", label: "Materials" },
+  { value: "packaging", label: "Packaging" },
+  { value: "delivery", label: "Delivery" },
+  { value: "rent", label: "Rent" },
+  { value: "other", label: "Other" },
+];
 // Client-side limit for one assistant reply; the server gives up at 25 s.
 const ASSISTANT_TIMEOUT_MS = 30_000;
 const day = () => {
@@ -187,6 +196,7 @@ function normalizedSnapshot(s: Snapshot): Snapshot {
     business: s.business,
     reminders: s.reminders || [],
     payments: s.payments || [],
+    expenses: s.expenses || [],
     notes: s.notes || [],
     customerPhones: s.customerPhones || {},
   };
@@ -336,6 +346,13 @@ export default function Workspace() {
     }),
     [selectedCustomer, setSelectedCustomer] = useState<string | null>(null),
     [savedPayments, publishPayments] = useState<Payment[]>([]),
+    [savedExpenses, setExpenses] = useState<Expense[]>([]),
+    [expenseAmount, setExpenseAmount] = useState(""),
+    [expenseCategory, setExpenseCategory] = useState<Expense["category"]>("materials"),
+    [expenseDate, setExpenseDate] = useState(day),
+    [expenseNote, setExpenseNote] = useState(""),
+    [editingExpense, setEditingExpense] = useState<Expense | null>(null),
+    [expenseError, setExpenseError] = useState(""),
     [savedNotes, setNotes] = useState<CustomerNote[]>([]),
     [savedCustomerPhones, setCustomerPhones] = useState<Record<string, string>>({}),
     [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null),
@@ -411,9 +428,9 @@ export default function Workspace() {
   const savedRenameSnapshotRef = useRef<{ ownerId: string; snapshot: Snapshot } | null>(null);
   // Synchronous financial state prevents queued React updates from validating against stale closures.
   const realSnapshotRef = useRef<Snapshot>({ jobs: [], owner: "", business: "My small business" });
-  realSnapshotRef.current = { jobs: savedJobs, owner, business, reminders: savedReminders, payments: savedPayments, notes: savedNotes, customerPhones: savedCustomerPhones };
-  const visibleSnapshot = useMemo(() => withoutPendingDelete({ jobs: savedJobs, owner, business, reminders: savedReminders, payments: savedPayments, notes: savedNotes, customerPhones: savedCustomerPhones }, pendingDelete), [savedJobs, owner, business, savedReminders, savedPayments, savedNotes, savedCustomerPhones, pendingDelete]);
-  const { jobs, reminders = [], payments = [], notes = [], customerPhones = {} } = visibleSnapshot;
+  realSnapshotRef.current = { jobs: savedJobs, owner, business, reminders: savedReminders, payments: savedPayments, expenses: savedExpenses, notes: savedNotes, customerPhones: savedCustomerPhones };
+  const visibleSnapshot = useMemo(() => withoutPendingDelete({ jobs: savedJobs, owner, business, reminders: savedReminders, payments: savedPayments, expenses: savedExpenses, notes: savedNotes, customerPhones: savedCustomerPhones }, pendingDelete), [savedJobs, owner, business, savedReminders, savedPayments, savedExpenses, savedNotes, savedCustomerPhones, pendingDelete]);
+  const { jobs, reminders = [], payments = [], expenses = [], notes = [], customerPhones = {} } = visibleSnapshot;
   const applyDeleteRef = useRef<(pending: PendingDelete) => void>(() => {});
   const deleteControllerRef = useRef<ReturnType<typeof createPendingDeleteController> | null>(null);
   if (!deleteControllerRef.current) deleteControllerRef.current = createPendingDeleteController(value => applyDeleteRef.current(value), setPendingDelete);
@@ -887,6 +904,8 @@ export default function Workspace() {
         // durable account-scoped cache and pending payments for a later sign-in.
         setJobs([]);
         setPayments([]);
+        setExpenses([]);
+        resetExpenseForm();
         setReminders([]);
         setNotes([]);
         setCustomerPhones({});
@@ -1083,6 +1102,8 @@ export default function Workspace() {
           setJobs([]);
           setReminders([]);
           setPayments([]);
+          setExpenses([]);
+          resetExpenseForm();
           setNotes([]);
           setCustomerPhones({});
           setOwner("");
@@ -1166,6 +1187,7 @@ export default function Workspace() {
       business,
       reminders: savedReminders,
       payments: savedPayments,
+      expenses: savedExpenses,
       notes: savedNotes,
       customerPhones: savedCustomerPhones,
     };
@@ -1344,6 +1366,7 @@ export default function Workspace() {
     business,
     savedReminders,
     savedPayments,
+    savedExpenses,
     savedNotes,
     savedCustomerPhones,
     ready,
@@ -1443,6 +1466,7 @@ export default function Workspace() {
     ["Today", "home"],
     ["Hisaab", "list"],
     ["Reminders", "bell"],
+    ["Expenses", "list"],
     ["Reports", "list"],
   ];
   const trustedClockRef = useRef<{
@@ -1741,6 +1765,7 @@ export default function Workspace() {
       "Today",
       "Hisaab",
       "Reminders",
+      "Expenses",
       "Subscription",
       "Reports",
       "Admin",
@@ -2501,6 +2526,8 @@ export default function Workspace() {
       setUserEmail(null);
       setReminders([]);
       setPayments([]);
+      setExpenses([]);
+      resetExpenseForm();
       setNotes([]);
       setCustomerPhones({});
       setJobs([]);
@@ -3571,6 +3598,69 @@ h2{font:22px Georgia,serif;margin:0 0 18px}.row{display:flex;justify-content:spa
   function currentSnapshot(): Snapshot {
     return realSnapshotRef.current;
   }
+  function resetExpenseForm() {
+    setEditingExpense(null);
+    setExpenseAmount("");
+    setExpenseCategory("materials");
+    setExpenseDate(day());
+    setExpenseNote("");
+    setExpenseError("");
+  }
+  function saveExpense() {
+    if (!requireActiveSubscriptionForSaving()) return;
+    const amount = Number(expenseAmount);
+    if (!expenseAmount.trim() || !Number.isFinite(amount) || amount < 0) {
+      setExpenseError("Enter an amount of zero or more.");
+      return;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(expenseDate)) {
+      setExpenseError("Choose a date.");
+      return;
+    }
+    if (expenseNote.length > 500) {
+      setExpenseError("Keep the note to 500 characters or fewer.");
+      return;
+    }
+    if (!editingExpense && expenses.length >= 5000) {
+      setExpenseError("You can save up to 5,000 expenses.");
+      return;
+    }
+    if (editingExpense && !expenses.some((item) => item.id === editingExpense.id)) {
+      setExpenseError("This expense is no longer available. Cancel and try again.");
+      return;
+    }
+    const expense: Expense = {
+      id: editingExpense?.id || crypto.randomUUID(),
+      amount,
+      category: expenseCategory,
+      date: expenseDate,
+      note: expenseNote.trim() || undefined,
+      createdAt: editingExpense?.createdAt || new Date().toISOString(),
+    };
+    const message = editingExpense ? "Expense updated ✓" : "Expense added ✓";
+    rememberUndo(message);
+    setExpenses((items) => editingExpense ? items.map((item) => item.id === expense.id ? expense : item) : [expense, ...items]);
+    resetExpenseForm();
+    setToast(message);
+  }
+  function editExpense(expense: Expense) {
+    if (!requireActiveSubscriptionForSaving()) return;
+    setEditingExpense(expense);
+    setExpenseAmount(String(expense.amount));
+    setExpenseCategory(expense.category);
+    setExpenseDate(expense.date);
+    setExpenseNote(expense.note || "");
+    setExpenseError("");
+    document.getElementById("expense-form")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+  function deleteExpense(expense: Expense) {
+    if (!requireActiveSubscriptionForSaving() || !window.confirm("Delete this expense?")) return;
+    const message = "Expense deleted ✓";
+    rememberUndo(message);
+    setExpenses((items) => items.filter((item) => item.id !== expense.id));
+    if (editingExpense?.id === expense.id) resetExpenseForm();
+    setToast(message);
+  }
   function rememberUndo(message: string) {
     setLastUndo({ message, snapshot: currentSnapshot() });
   }
@@ -3601,6 +3691,8 @@ h2{font:22px Georgia,serif;margin:0 0 18px}.row{display:flex;justify-content:spa
     setJobs(s.jobs);
     setReminders(s.reminders || []);
     setPayments(s.payments || []);
+    setExpenses(s.expenses || []);
+    resetExpenseForm();
     setNotes(s.notes || []);
     setCustomerPhones(s.customerPhones || {});
     setOwner(s.owner);
@@ -3800,6 +3892,7 @@ h2{font:22px Georgia,serif;margin:0 0 18px}.row{display:flex;justify-content:spa
     writeLocalWorkspace(account, next);
     setJobs(next.jobs);
     setPayments(next.payments || []);
+    setExpenses(next.expenses || []);
     setReminders(next.reminders || []);
     setNotes(next.notes || []);
     setCustomerPhones(next.customerPhones || {});
@@ -3857,6 +3950,7 @@ h2{font:22px Georgia,serif;margin:0 0 18px}.row{display:flex;justify-content:spa
       savedRenameSnapshotRef.current = { ownerId, snapshot: next };
       setJobs(next.jobs);
       setPayments(next.payments || []);
+      setExpenses(next.expenses || []);
       setNotes(next.notes || []);
       setReminders(next.reminders || []);
       setCustomerPhones(next.customerPhones || {});
@@ -3956,6 +4050,8 @@ h2{font:22px Georgia,serif;margin:0 0 18px}.row{display:flex;justify-content:spa
     setJobs(s.jobs);
     setReminders(s.reminders || []);
     setPayments(s.payments || []);
+    setExpenses(s.expenses || []);
+    resetExpenseForm();
     setNotes(s.notes || []);
     setCustomerPhones(s.customerPhones || {});
     setOwner(s.owner);
@@ -4154,6 +4250,7 @@ h2{font:22px Georgia,serif;margin:0 0 18px}.row{display:flex;justify-content:spa
             business,
             reminders: nextReminders,
             payments,
+            expenses,
             notes,
             customerPhones,
           },
@@ -4761,6 +4858,57 @@ h2{font:22px Georgia,serif;margin:0 0 18px}.row{display:flex;justify-content:spa
           )}
           <div className="content">
             {otherDeviceUpdated && <div role="status" style={{ marginBottom: 12, color: "var(--teal)", fontSize: 12 }}>Updated from your other device ✓</div>}
+            {tab === "Expenses" && (
+              <>
+                <div className="page-heading">
+                  <div><h1>Expenses</h1><p>Keep track of your business expenses.</p></div>
+                </div>
+                <section className="panel" style={{ marginBottom: 20 }}>
+                  <form id="expense-form" onSubmit={(event) => { event.preventDefault(); saveExpense(); }} style={{ display: "grid", gap: 14 }}>
+                    <h2>{editingExpense ? "Edit expense" : "Add expense"}</h2>
+                    <label className="reminder-text-label">Amount
+                      <input type="number" min="0" step="any" required value={expenseAmount} onChange={(event) => setExpenseAmount(event.target.value)} placeholder="0" />
+                    </label>
+                    <div className="reminder-text-label">Category
+                      <SelectMenu aria-label="Expense category" value={expenseCategory} onChange={(value) => setExpenseCategory(value as Expense["category"])} options={expenseCategories} />
+                    </div>
+                    <label className="reminder-text-label">Date
+                      <input type="date" required value={expenseDate} onChange={(event) => setExpenseDate(event.target.value)} />
+                    </label>
+                    <label className="reminder-text-label">Note (optional)
+                      <input type="text" maxLength={500} value={expenseNote} onChange={(event) => setExpenseNote(event.target.value)} placeholder="Add a note" />
+                    </label>
+                    {expenseError && <p role="alert">{expenseError}</p>}
+                    <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                      <button className="primary" type="submit">{editingExpense ? "Save changes" : "Add expense"}</button>
+                      {editingExpense && <button className="outline" type="button" onClick={resetExpenseForm}>Cancel</button>}
+                    </div>
+                  </form>
+                </section>
+                <section className="reminders-page-card">
+                  <div className="section-heading reminders-page-title">
+                    <div><h2>Expenses</h2><p>Total: {money(expenses.reduce((sum, item) => sum + item.amount, 0))}</p></div>
+                  </div>
+                  {expenses.length ? (
+                    <div className="reminders-page-list">
+                      {[...expenses].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt)).map((expense) => (
+                        <article className="reminder-page-row" key={expense.id}>
+                          <div className="reminder-page-copy">
+                            <strong>{money(expense.amount)} · {expenseCategories.find((category) => category.value === expense.category)?.label}</strong>
+                            <small>{expense.date}</small>
+                            {expense.note && <span style={{ overflowWrap: "anywhere" }}>{expense.note}</span>}
+                          </div>
+                          <div className="reminder-page-actions">
+                            <button type="button" className="outline mini" onClick={() => editExpense(expense)}>Edit</button>
+                            <button type="button" className="outline mini" onClick={() => deleteExpense(expense)}>Delete</button>
+                          </div>
+                        </article>
+                      ))}
+                    </div>
+                  ) : <div className="reminders-page-empty"><h3>No expenses yet</h3><p>Add an expense to see it here.</p></div>}
+                </section>
+              </>
+            )}
             {tab === "Reports" && signedOut && (
               <>
                 <div className="page-heading">
@@ -7002,7 +7150,7 @@ h2{font:22px Georgia,serif;margin:0 0 18px}.row{display:flex;justify-content:spa
                 <section className="panel backup-main-panel">
                   <CloudSettings
                     onToast={setToast}
-                    snapshot={{ jobs: savedJobs, owner, business, reminders: savedReminders, payments: savedPayments, notes: savedNotes, customerPhones: savedCustomerPhones }}
+                    snapshot={{ jobs: savedJobs, owner, business, reminders: savedReminders, payments: savedPayments, expenses: savedExpenses, notes: savedNotes, customerPhones: savedCustomerPhones }}
                     onRestore={(saved) => {
                       restoreTargetRef.current = normalizedSnapshot(saved);
                       restore(saved, true);
@@ -7353,6 +7501,7 @@ h2{font:22px Georgia,serif;margin:0 0 18px}.row{display:flex;justify-content:spa
             )}
           </div>
         </main>
+        <style>{`@media (max-width: 800px) { .mobile-nav { grid-template-columns: repeat(6, minmax(0, 1fr)) !important; } }`}</style>
         <nav className="mobile-nav" aria-label="Main navigation">
           {nav.map(([t, i], index) => (
             <span key={t} style={{ display: "contents" }}>
