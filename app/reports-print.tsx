@@ -5,6 +5,7 @@ type Props = {
   filter: ReportFilter;
   rows: ReportEntry[];
   summary: { sales: number; payments: number; periodBalance: number; outstanding: number };
+  expenseCards: [string, number][];
   incomplete: boolean;
   warnings: string[];
   pending: boolean;
@@ -12,7 +13,7 @@ type Props = {
 };
 
 // Presentation only. Receives exactly the same applied selection and values as the screen/CSV.
-export default function ReportsPrintDocument({ filter, rows, summary, incomplete, warnings, pending }: Props) {
+export default function ReportsPrintDocument({ filter, rows, summary, expenseCards, incomplete, warnings, pending }: Props) {
   const columns = reportEntryColumns(filter.kind);
   return <section className="reports-print-document" data-reports-print-root="true" aria-label="Printable financial report">
     <header className="reports-print-heading">
@@ -27,13 +28,13 @@ export default function ReportsPrintDocument({ filter, rows, summary, incomplete
       <div><dt>Sort</dt><dd>{filter.sort} · {filter.descending ? "descending" : "ascending"}</dd></div>
     </dl>
     <div className="reports-print-summary">
-      {reportSummaryCards(filter.kind, summary).map(([label, value], index) =>
+      {[...reportSummaryCards(filter.kind, summary), ...expenseCards].map(([label, value], index) =>
         <div key={String(label)}><span>{label}</span><strong>{incomplete && index < 2 ? "Needs reconciliation" : formatReportMoney(Number(value))}</strong></div>
       )}
     </div>
     {pending && <p className="reports-print-warning">Workspace changes are awaiting cloud acknowledgement. Ledger figures reflect loaded server history; Overall Outstanding includes local changes.</p>}
     {warnings.map(warning => <p className="reports-print-warning" key={warning}>{warning}</p>)}
-    <p className="reports-print-explanation">Dates are inclusive. Entries use their recorded date. Summary totals use the same filtered entries as the list.</p>
+    <p className="reports-print-explanation">Dates are inclusive. Sales, received and pending use the filtered entries. Expenses use the date range only; net profit is filtered received minus expenses.</p>
     <table>
       <caption>Entries ({rows.length})</caption>
       <colgroup><col className="print-date" /><col className="print-customer" /><col className="print-details" /><col className="print-money" />{columns.received && <col className="print-money" />}{columns.pending && <col className="print-money" />}</colgroup>

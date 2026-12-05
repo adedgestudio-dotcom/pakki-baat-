@@ -4939,6 +4939,7 @@ h2{font:22px Georgia,serif;margin:0 0 18px}.row{display:flex;justify-content:spa
                   business,
                   reminders,
                   payments,
+                  expenses,
                   notes,
                   customerPhones,
                 }}

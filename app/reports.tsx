@@ -2,7 +2,7 @@
 
 import { useReducer, useRef, useState } from "react";
 import type { Snapshot } from "@/lib/data";
-import { formatReportMoney, legacyReport, reportEntriesCsv, reportEntryColumns, reportSummaryCards, selectReportEntries, summarizeReportEntries, type ReportEntry, type ReportFilter } from "@/lib/reports";
+import { formatReportMoney, legacyReport, reportEntriesCsv, reportEntryColumns, reportExpenseCards, reportSummaryCards, selectReportEntries, summarizeExpenses, summarizeReportEntries, type ReportEntry, type ReportFilter } from "@/lib/reports";
 import { createReportUiState, reportFiltersPending, reportTypeLabels, reportUiReducer, type ReportPeriod } from "@/lib/reports-ui";
 import "./reports.css";
 import ReportsPrintDocument from "./reports-print";
@@ -23,11 +23,12 @@ export default function Reports({ ownerId, ledgerEnabled, snapshot, cloudSaveVer
   function refresh() { setReload(value => value + 1); }
   function update<K extends keyof ReportFilter>(key: K, value: ReportFilter[K]) { dispatch({ type: "edit", filter: { [key]: value } }); }
   if (!ownerId) return <section className="panel reports-page reports-state"><h1>Reports</h1><p>Sign in and load your workspace to view Reports.</p></section>;
-  let report: ReturnType<typeof legacyReport>, matchingRows: ReportEntry[], totals: ReturnType<typeof summarizeReportEntries>;
+  let report: ReturnType<typeof legacyReport>, matchingRows: ReportEntry[], totals: ReturnType<typeof summarizeReportEntries>, expenseCards: [string, number][];
   try {
     report = legacyReport(snapshot);
     matchingRows = selectReportEntries(snapshot, filter);
     totals = summarizeReportEntries(matchingRows);
+    expenseCards = reportExpenseCards(totals, summarizeExpenses(snapshot, filter));
   } catch (cause) {
     return <section className="panel reports-page reports-state"><h1>Reports</h1><p role="alert">{cause instanceof Error ? cause.message : "Report unavailable."}</p><button className="outline" onClick={refresh}>Reload history</button></section>;
   }
@@ -45,7 +46,7 @@ export default function Reports({ ownerId, ledgerEnabled, snapshot, cloudSaveVer
   }
   return <section className="reports-page" aria-label="Financial reports">
     <header className="reports-heading"><h1>Reports</h1><div className="reports-actions"><button className="outline" onClick={refresh}>Refresh history</button><button className="outline" onClick={download}>Download CSV</button><button className="outline" onClick={() => window.print()}>Print</button></div></header>
-    <div className={`reports-overview${columns.received && columns.pending ? "" : " two-cards"}`}>{reportSummaryCards(filter.kind, totals).map(([label, value]) => <div className="panel" key={label}><span>{label}</span><strong>{formatReportMoney(value)}</strong></div>)}</div>
+    <div className={`reports-overview${columns.received && columns.pending ? "" : " two-cards"}`}>{[...reportSummaryCards(filter.kind, totals), ...expenseCards].map(([label, value]) => <div className="panel" key={label}><span>{label}</span><strong>{formatReportMoney(value)}</strong></div>)}</div>
     <form className="reports-filter-panel" onSubmit={event => { event.preventDefault(); dispatch({ type: "apply", now: new Date() }); requestAnimationFrame(() => resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })); }}>
       <div className="reports-filters">
         <label>Period<SelectMenu aria-label="Period" value={ui.draft.period} onChange={value => dispatch({ type: "period", period: value as ReportPeriod, now: new Date() })} options={[{value:"today",label:"Today"},{value:"seven",label:"Last 7 days"},{value:"thirty",label:"Last 30 days"},{value:"custom",label:"Custom range"}]} /></label>
@@ -65,13 +66,13 @@ export default function Reports({ ownerId, ledgerEnabled, snapshot, cloudSaveVer
     <ReportsGroups rows={matchingRows.slice(0, ui.visibleCount)} total={matchingRows.length} columns={columns} onSelect={openDetail} />
     <div className="reports-pagination"><p>Showing {Math.min(ui.visibleCount, matchingRows.length)} of {matchingRows.length} entries</p>{ui.visibleCount < matchingRows.length && <button type="button" className="outline" onClick={() => dispatch({ type: "more" })}>Load 20 More</button>}</div>
     <details className="reports-accounting"><summary>How to read this</summary>
-      <p className="reports-semantics">The cards, list, CSV and print use the same entries and filters.</p>
+      <p className="reports-semantics">Sales, received and pending use the filtered entries. Expenses use the date range only; net profit is filtered received minus expenses. CSV contains entries only.</p>
       <p className="reports-semantics">Leave either custom date blank for an open range. Presets use your local calendar; entries use their recorded dates. Unlinked payments may appear in the list but do not add to Pending.</p>
       {pending && <p role="status" className="reports-notice">Workspace changes are awaiting cloud acknowledgement.</p>}
       {report.warnings.map(warning => <p className="reports-notice" key={warning}>{warning}</p>)}
       <div className="reports-print-context">Applied period: {filter.from || "All dates"} to {filter.to || "All dates"} · Search: {filter.search || "None"} · Entries: {reportTypeLabels[filter.kind] || filter.kind}</div>
     </details>
-    <ReportsPrintDocument filter={filter} rows={matchingRows} summary={{ ...totals, periodBalance: totals.sales - totals.payments }} incomplete={incomplete} warnings={report.warnings} pending={false} ledgerEnabled={false} />
+    <ReportsPrintDocument filter={filter} rows={matchingRows} summary={{ ...totals, periodBalance: totals.sales - totals.payments }} expenseCards={expenseCards} incomplete={incomplete} warnings={report.warnings} pending={false} ledgerEnabled={false} />
     {detail && <ReportsTransactionDetail row={detail} onClose={() => setSelected(null)} />}
   </section>;
 }

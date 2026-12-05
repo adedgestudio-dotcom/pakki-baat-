@@ -76,6 +76,22 @@ export function summarizeReportEntries(rows: readonly ReportEntry[]) {
   };
 }
 
+export function summarizeExpenses(snapshot: Snapshot, filter: Pick<ReportFilter, "from" | "to">) {
+  if ((filter.from && !validReportDay(filter.from)) || (filter.to && !validReportDay(filter.to)) || (filter.from && filter.to && filter.from > filter.to)) throw Error("Choose a valid From / To date range.");
+  return sum((snapshot.expenses || []).filter(expense => {
+    if (!validReportDay(expense.date)) throw Error("Expense has an invalid date.");
+    return (!filter.from || expense.date >= filter.from) && (!filter.to || expense.date <= filter.to);
+  }).map(expense => {
+    const amount = Math.round(expense.amount * 100);
+    if (!Number.isFinite(expense.amount) || expense.amount < 0 || !Number.isSafeInteger(amount)) throw Error("Workspace contains an invalid monetary value.");
+    return amount;
+  }));
+}
+
+export function reportExpenseCards(totals: ReturnType<typeof summarizeReportEntries>, expenses: number): [string, number][] {
+  return [["Total expenses", expenses], ["Net profit", sum([totals.payments, -expenses])]];
+}
+
 export function reportSummaryCards(kind: string, totals: ReturnType<typeof summarizeReportEntries>): [string, number][] {
   const columns = reportEntryColumns(kind);
   return [["Total sales", totals.sales], ...(columns.received ? [["Received", totals.payments] as [string, number]] : []), ...(columns.pending ? [["Pending", totals.outstanding] as [string, number]] : [])];
