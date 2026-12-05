@@ -37,6 +37,7 @@ import {
   cloudToken,
   claimFreeTrial,
   currentSession,
+  resumeSession,
   verifySession,
   replacedMessage,
   loadSubscription,
@@ -867,6 +868,8 @@ export default function Workspace() {
     let hydratedUserId: string | null = null;
     let hydratingUserId: string | null = null;
     let retrySession: Session | null = null;
+    let initialSessionPending = true;
+    let initialSessionFailed = false;
 
     async function applySession(session: Session | null) {
       if (cancelled) return;
@@ -1146,12 +1149,17 @@ export default function Workspace() {
       }
     }
 
-    void currentSession()
-      .then(applySession)
-      .catch(() => setToast("Could not check Google sign-in."))
-      .finally(() => {});
+    function recoverInitialSession() {
+      initialSessionPending = true;
+      void resumeSession()
+        .then((session) => { initialSessionFailed = false; return applySession(session); })
+        .catch(() => { initialSessionFailed = true; setToast("Could not check Google sign-in. Reconnect to try again."); })
+        .finally(() => { initialSessionPending = false; });
+    }
+    recoverInitialSession();
 
     function retryWorkspaceOnOnline() {
+      if (initialSessionFailed && !initialSessionPending) { recoverInitialSession(); return; }
       // A real reconnect may retry a failed read; repeated auth notifications may not.
       if (!retrySession || hydratingUserId || activeUserIdRef.current !== retrySession.user.id) return;
       hydratedUserId = null;
@@ -1159,7 +1167,10 @@ export default function Workspace() {
     }
     window.addEventListener("online", retryWorkspaceOnOnline);
 
-    const stopWatching = watchSession((session) => {
+    const stopWatching = watchSession((session, event) => {
+      // The SDK emits INITIAL_SESSION(null) when a refresh fails temporarily;
+      // let the initial recovery resolve before treating that as a signed-out user.
+      if (event === "INITIAL_SESSION" && !session && (initialSessionPending || initialSessionFailed)) return;
       void applySession(session);
     });
     const sessionReplaced = () => {
@@ -1592,7 +1603,7 @@ export default function Workspace() {
   useEffect(() => {
     if (!loggedIn) return;
     const verify = () => { void verifySession(true).catch(() => {}); };
-    const onVisible = () => { if (document.visibilityState === "visible") verify(); };
+    const onVisible = () => { if (document.visibilityState === "visible") void resumeSession().then(() => verify()).catch(() => {}); };
     const interval = window.setInterval(verify, 30000);
     document.addEventListener("visibilitychange", onVisible);
     return () => { window.clearInterval(interval); document.removeEventListener("visibilitychange", onVisible); };

@@ -4,9 +4,7 @@ import type { LedgerRow } from "./reports";
 
 let base = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
 let key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
-let client: SupabaseClient | null = base && key ? createClient(base, key, {
-  auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
-}) : null;
+let client: SupabaseClient | null = null;
 let configPromise: Promise<SupabaseClient | null> | null = null;
 export const replacedMessage = "This account is now open on another device. You have been signed out here. Sign in again to use it on this device.";
 let replacingSession: Promise<void> | null = null;
@@ -46,6 +44,12 @@ export const cloudConfigured = true;
 
 function makeClient() {
   if (!base || !key) return null;
+  if (!client) {
+    try {
+      const storageKey = `sb-${new URL(base).hostname.split(".")[0]}-auth-token`;
+      authDiagnostic("stored session before client initialization", { found: localStorage.getItem(storageKey) !== null });
+    } catch { authDiagnostic("stored session before client initialization", { found: "unavailable" }); }
+  }
   client ||= createClient(base, key, {
     auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
   });
@@ -54,6 +58,7 @@ function makeClient() {
 
 async function loadRuntimeConfig() {
   if (client) return client;
+  if (base && key) return makeClient();
   if (typeof window === "undefined") return makeClient();
   configPromise ||= fetch("/api/public-config", { cache: "no-store" })
     .then(async (response) => {
@@ -98,8 +103,44 @@ export async function currentSession() {
   const ready = await loadRuntimeConfig();
   if (!ready) return null;
   const { data, error } = await ready.auth.getSession();
+  authDiagnostic("getSession", { sessionFound: Boolean(data.session), error: authErrorDetails(error) });
   if (error) { await handleSessionFailure(error); throw error; }
   return data.session;
+}
+
+function authErrorDetails(error: { name?: string; code?: string; status?: number } | null) {
+  return error ? { name: error.name, code: error.code, status: error.status } : null;
+}
+function authDiagnostic(stage: string, details: Record<string, unknown>) {
+  try {
+    if (typeof window !== "undefined" && localStorage.getItem("pakki-baat-auth-debug") === "1")
+      console.info("[auth]", stage, details);
+  } catch { /* Diagnostics must never affect authentication. */ }
+}
+
+let resumeRefresh: Promise<Session | null> | null = null;
+export function resumeSession(): Promise<Session | null> {
+  if (resumeRefresh) return resumeRefresh;
+  resumeRefresh = (async () => {
+    const ready = await loadRuntimeConfig();
+    if (!ready) return null;
+    try {
+      const storageKey = `sb-${new URL(base).hostname.split(".")[0]}-auth-token`;
+      authDiagnostic("stored session", { found: localStorage.getItem(storageKey) !== null });
+    } catch { authDiagnostic("stored session", { found: "unavailable" }); }
+    // A suspended PWA can miss the normal refresh timer. Do not force a
+    // network refresh when offline; getSession handles any usable local session.
+    if (typeof navigator !== "undefined" && !navigator.onLine) return currentSession();
+    const { data, error } = await ready.auth.refreshSession();
+    authDiagnostic("refreshSession", { sessionFound: Boolean(data.session), error: authErrorDetails(error) });
+    if (error) {
+      if (error.name === "AuthSessionMissingError") return currentSession();
+      await handleSessionFailure(error);
+      throw error;
+    }
+    return data.session;
+  })().finally(() => { resumeRefresh = null; });
+  return resumeRefresh;
 }
 
 export async function verifySession(expectedSession = false) {
@@ -109,6 +150,7 @@ export async function verifySession(expectedSession = false) {
     return null;
   }
   const { data, error } = await (await configuredClient()).auth.getUser(session.access_token);
+  authDiagnostic("getUser", { success: Boolean(data.user) && !error, error: authErrorDetails(error) });
   if (error) { await handleSessionFailure(error); throw error; }
   if (!data.user) {
     const missing = { message: "session_not_found" };
@@ -118,12 +160,12 @@ export async function verifySession(expectedSession = false) {
   return session;
 }
 
-export function watchSession(onChange: (session: Session | null) => void) {
+export function watchSession(onChange: (session: Session | null, event: string) => void) {
   let unsubscribe = () => {};
   void loadRuntimeConfig().then((ready) => {
     if (!ready) return;
     const { data } = ready.auth.onAuthStateChange((event, session) => {
-      onChange(session);
+      onChange(session, event);
       const navigation = typeof performance !== "undefined" ? performance.getEntriesByType("navigation")[0]?.name || "" : "";
       const authReturn = /[?#&](?:code|access_token|token_hash)=/.test(navigation);
       if (session && (event === "SIGNED_IN" || (event === "INITIAL_SESSION" && authReturn))) setTimeout(() => { void claimDeviceSession(session).catch(() => {}); }, 0);
