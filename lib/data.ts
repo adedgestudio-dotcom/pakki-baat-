@@ -38,6 +38,14 @@ export type Payment = {
     | "other";
   correctionNote?: string;
 };
+export type Expense = {
+  id: string;
+  amount: number;
+  category: "materials" | "packaging" | "delivery" | "rent" | "other";
+  date: string;
+  note?: string;
+  createdAt: string;
+};
 export type CustomerNote = {
   id: string;
   customer: string;
@@ -50,6 +58,7 @@ export type Snapshot = {
   business: string;
   reminders?: Reminder[];
   payments?: Payment[];
+  expenses?: Expense[];
   notes?: CustomerNote[];
   customerPhones?: Record<string, string>;
 };
@@ -132,6 +141,27 @@ export function isSnapshot(v: unknown): v is Snapshot {
           (p.correctionNote === undefined ||
             (typeof p.correctionNote === "string" &&
               p.correctionNote.length <= 500))
+      ))
+  )
+    return false;
+  if (
+    s.expenses !== undefined &&
+    (!Array.isArray(s.expenses) ||
+      s.expenses.length > 5000 ||
+      !s.expenses.every(
+        (e) =>
+          e &&
+          typeof e.id === "string" &&
+          Number.isFinite(e.amount) &&
+          e.amount >= 0 &&
+          ["materials", "packaging", "delivery", "rent", "other"].includes(
+            e.category
+          ) &&
+          typeof e.date === "string" &&
+          /^\d{4}-\d{2}-\d{2}$/.test(e.date) &&
+          (e.note === undefined ||
+            (typeof e.note === "string" && e.note.length <= 500)) &&
+          typeof e.createdAt === "string"
       ))
   )
     return false;
