@@ -4860,21 +4860,48 @@ h2{font:22px Georgia,serif;margin:0 0 18px}.row{display:flex;justify-content:spa
             {otherDeviceUpdated && <div role="status" style={{ marginBottom: 12, color: "var(--teal)", fontSize: 12 }}>Updated from your other device ✓</div>}
             {tab === "Expenses" && (
               <>
-                <div className="page-heading">
-                  <div><h1>Expenses</h1><p>Keep track of your business expenses.</p></div>
+                <style>{`
+                  .expenses-form-card, .expenses-list-card { box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04); }
+                  .expenses-form { display: grid; gap: 16px; padding: 20px 22px 22px; }
+                  .expenses-form h2 { margin: 0; font-size: 15px; font-weight: 700; }
+                  .expenses-date { min-height: 48px; width: 100%; box-sizing: border-box; }
+                  .expenses-date input { flex: 1; width: 100%; min-width: 0; min-height: 44px; padding: 0; border: 0; background: transparent; }
+                  .expenses-list-title { align-items: flex-start; }
+                  .expenses-list-title p { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
+                  .expenses-list-title p strong { color: var(--text); font-weight: 700; }
+                  .expense-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 16px; padding: 16px 22px; border-bottom: 1px solid var(--line, #e7e1d6); }
+                  .expense-row:last-child { border-bottom: 0; }
+                  .expense-row-copy { min-width: 0; display: grid; gap: 5px; overflow-wrap: anywhere; }
+                  .expense-row-copy strong { font-size: 14px; line-height: 1.45; }
+                  .expense-row-copy small { color: var(--muted); font-size: 12px; }
+                  .expense-row-copy p { margin: 0; font-size: 13px; line-height: 1.45; white-space: pre-wrap; }
+                  .expense-row-actions { display: flex; gap: 8px; }
+                  .expense-row-actions .mini { min-height: 40px; padding: 8px 12px; border-radius: 10px; }
+                  @media (max-width: 600px) {
+                    .expenses-form { padding: 18px 16px; }
+                    .expense-row { grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 16px; }
+                    .expense-row-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+                    .expense-row-actions .mini { width: 100%; min-height: 42px; }
+                  }
+                `}</style>
+                <div className="page-heading reminders-heading">
+                  <div className="reminders-heading-copy"><h1>Expenses</h1><p>Keep track of your business expenses.</p></div>
                 </div>
-                <section className="panel" style={{ marginBottom: 20 }}>
-                  <form id="expense-form" onSubmit={(event) => { event.preventDefault(); saveExpense(); }} style={{ display: "grid", gap: 14 }}>
+                <section className="panel expenses-form-card" style={{ marginBottom: 20 }}>
+                  <form className="expenses-form" id="expense-form" onSubmit={(event) => { event.preventDefault(); saveExpense(); }}>
                     <h2>{editingExpense ? "Edit expense" : "Add expense"}</h2>
-                    <label className="reminder-text-label">Amount
+                    <label className="reminder-text-label">Amount (₹)
                       <input type="number" min="0" step="any" required value={expenseAmount} onChange={(event) => setExpenseAmount(event.target.value)} placeholder="0" />
                     </label>
                     <div className="reminder-text-label">Category
                       <SelectMenu aria-label="Expense category" value={expenseCategory} onChange={(value) => setExpenseCategory(value as Expense["category"])} options={expenseCategories} />
                     </div>
-                    <label className="reminder-text-label">Date
-                      <input type="date" required value={expenseDate} onChange={(event) => setExpenseDate(event.target.value)} />
-                    </label>
+                    <div className="reminder-text-label"><label htmlFor="expense-date">Date</label>
+                      <div className="date-chip expenses-date">
+                        <Icon name="calendar" size={16} />
+                        <input id="expense-date" type="date" required value={expenseDate} onChange={(event) => setExpenseDate(event.target.value)} />
+                      </div>
+                    </div>
                     <label className="reminder-text-label">Note (optional)
                       <input type="text" maxLength={500} value={expenseNote} onChange={(event) => setExpenseNote(event.target.value)} placeholder="Add a note" />
                     </label>
@@ -4885,20 +4912,20 @@ h2{font:22px Georgia,serif;margin:0 0 18px}.row{display:flex;justify-content:spa
                     </div>
                   </form>
                 </section>
-                <section className="reminders-page-card">
-                  <div className="section-heading reminders-page-title">
-                    <div><h2>Expenses</h2><p>Total: {money(expenses.reduce((sum, item) => sum + item.amount, 0))}</p></div>
+                <section className="reminders-page-card expenses-list-card">
+                  <div className="section-heading reminders-page-title expenses-list-title">
+                    <div><h2>Expenses <span className="count">{expenses.length}</span></h2><p>Total: <strong>{money(expenses.reduce((sum, item) => sum + item.amount, 0))}</strong></p></div>
                   </div>
                   {expenses.length ? (
                     <div className="reminders-page-list">
                       {[...expenses].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt)).map((expense) => (
-                        <article className="reminder-page-row" key={expense.id}>
-                          <div className="reminder-page-copy">
+                        <article className="expense-row" key={expense.id}>
+                          <div className="expense-row-copy">
                             <strong>{money(expense.amount)} · {expenseCategories.find((category) => category.value === expense.category)?.label}</strong>
                             <small>{expense.date}</small>
-                            {expense.note && <span style={{ overflowWrap: "anywhere" }}>{expense.note}</span>}
+                            {expense.note && <p>{expense.note}</p>}
                           </div>
-                          <div className="reminder-page-actions">
+                          <div className="expense-row-actions">
                             <button type="button" className="outline mini" onClick={() => editExpense(expense)}>Edit</button>
                             <button type="button" className="outline mini" onClick={() => deleteExpense(expense)}>Delete</button>
                           </div>
