@@ -338,6 +338,7 @@ export default function Workspace() {
     [userName, setUserName] = useState<string | null>(null),
     [userEmail, setUserEmail] = useState<string | null>(null),
     [accountMenuOpen, setAccountMenuOpen] = useState(false),
+    [mobileMoreOpen, setMobileMoreOpen] = useState(false),
     [dark, setDark] = useState(false),
     [isOnline, setIsOnline] = useState(true),
     [syncPending, setSyncPending] = useState(false),
@@ -1465,7 +1466,6 @@ export default function Workspace() {
   const nav: [Tab, string][] = [
     ["Today", "home"],
     ["Hisaab", "list"],
-    ["Reminders", "bell"],
     ["Expenses", "list"],
     ["Reports", "list"],
   ];
@@ -4574,11 +4574,12 @@ h2{font:22px Georgia,serif;margin:0 0 18px}.row{display:flex;justify-content:spa
               >
                 <Icon name={i} />
                 {t}
-                {t === "Reminders" && activeReminders.length > 0 && (
-                  <b>{activeReminders.length}</b>
-                )}
               </button>
             ))}
+            <button className={tab === "Reminders" ? "active" : ""} onClick={() => openMainTab("Reminders")}>
+              <Icon name="bell" /> Reminders
+              {activeReminders.length > 0 && <b>{activeReminders.length}</b>}
+            </button>
           </nav>
           <div className="sidebar-bottom">
             <div className="help-card">
@@ -7529,7 +7530,11 @@ h2{font:22px Georgia,serif;margin:0 0 18px}.row{display:flex;justify-content:spa
             )}
           </div>
         </main>
-        <style>{`@media (max-width: 800px) { .mobile-nav { grid-template-columns: repeat(6, minmax(0, 1fr)) !important; } }`}</style>
+        <style>{`@media (max-width: 800px) { .mobile-nav { grid-template-columns: repeat(6, minmax(0, 1fr)) !important; } .mobile-more-popover { position: fixed !important; top: auto !important; bottom: calc(78px + env(safe-area-inset-bottom)); right: 12px; width: min(270px, calc(100vw - 24px)); } .mobile-more-popover:before { top: auto; bottom: -6px; border: 0; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); } }`}</style>
+        <div style={{ display: "contents" }} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setMobileMoreOpen(false); }} onKeyDown={(event) => { if (event.key === "Escape" && mobileMoreOpen) { setMobileMoreOpen(false); document.getElementById("mobile-more-trigger")?.focus(); } }}>
+        {mobileMoreOpen && <div id="mobile-more-menu" className="top-account-popover mobile-more-popover" role="navigation" aria-label="More pages">
+          <button type="button" onClick={() => { setMobileMoreOpen(false); openMainTab("Reminders"); }}><Icon name="bell" size={17} /> Reminders{activeReminders.length > 0 && <span style={{ marginLeft: "auto" }}>{Math.min(99, activeReminders.length)}</span>}</button>
+        </div>}
         <nav className="mobile-nav" aria-label="Main navigation">
           {nav.map(([t, i], index) => (
             <span key={t} style={{ display: "contents" }}>
@@ -7539,7 +7544,7 @@ h2{font:22px Georgia,serif;margin:0 0 18px}.row{display:flex;justify-content:spa
                   className="mobile-add-entry"
                   aria-label="Add new entry"
                   title="Add new entry"
-                  onClick={openNewEntry}
+                  onClick={() => { setMobileMoreOpen(false); openNewEntry(); }}
                 >
                   <Icon name="plus" size={25} />
                 </button>
@@ -7549,21 +7554,24 @@ h2{font:22px Georgia,serif;margin:0 0 18px}.row{display:flex;justify-content:spa
                 className={
                   tab === t ? "active mobile-nav-item" : "mobile-nav-item"
                 }
-                onClick={() => openMainTab(t)}
+                onClick={() => { setMobileMoreOpen(false); openMainTab(t); }}
               >
                 <span className="mobile-nav-icon-wrap">
                   <Icon name={i} size={23} />
-                  {t === "Reminders" && activeReminders.length > 0 && (
-                    <b className="mobile-reminder-badge">
-                      {Math.min(99, activeReminders.length)}
-                    </b>
-                  )}
                 </span>
                 <span className="mobile-nav-label">{t}</span>
               </button>
             </span>
           ))}
+          <button id="mobile-more-trigger" type="button" aria-label={activeReminders.length ? `More pages, ${activeReminders.length} active reminders` : "More pages"} aria-expanded={mobileMoreOpen} aria-controls="mobile-more-menu" className={tab === "Reminders" || mobileMoreOpen ? "active mobile-nav-item" : "mobile-nav-item"} onClick={() => setMobileMoreOpen((open) => !open)}>
+            <span className="mobile-nav-icon-wrap">
+              <svg viewBox="0 0 24 24" width="23" height="23" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" /></svg>
+              {activeReminders.length > 0 && <b className="mobile-reminder-badge">{Math.min(99, activeReminders.length)}</b>}
+            </span>
+            <span className="mobile-nav-label">More</span>
+          </button>
         </nav>
+        </div>
         {backupNudgeOpen && isOnline && !customerChatOpen && !pendingJob && !draft &&
           !trialOfferOpen && !trialActivatedOpen && !trialExpiryPromptOpen && !guideOpen &&
           !receiptJob && !paymentJob && !editingPayment && !reminderJob &&
